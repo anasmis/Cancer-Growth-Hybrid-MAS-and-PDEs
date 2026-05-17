@@ -1,0 +1,1128 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Encodage et langue ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+
+% ---------- Mise en page ----------
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{microtype}
+
+% ---------- Mathématiques ----------
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{bm}
+
+% ---------- Figures et tableaux ----------
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{animate}     % animations PDF (necessite Adobe Reader / Okular)
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,fit,backgrounds,shadows.blur}
+\graphicspath{{figures/}}
+
+% ---------- Code source ----------
+\usepackage{listings}
+\usepackage{xcolor}
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\definecolor{codekw}{rgb}{0.10,0.10,0.55}
+\definecolor{codecm}{rgb}{0.35,0.55,0.35}
+\definecolor{codestr}{rgb}{0.65,0.15,0.15}
+\lstset{
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{codekw}\bfseries,
+    commentstyle=\color{codecm}\itshape,
+    stringstyle=\color{codestr},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    breaklines=true,
+    frame=single,
+    framesep=4pt,
+    showstringspaces=false,
+    language=Python,
+    captionpos=b,
+}
+
+% ---------- Hyperliens ----------
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+% ---------- Commandes utiles ----------
+\newcommand{\todoimg}[1]{%
+    \begin{center}
+    \fbox{\parbox{0.85\linewidth}{\centering\vspace{2cm}
+    \textit{[Emplacement pour figure : #1]}\vspace{2cm}}}
+    \end{center}
+}
+\newcommand{\todores}[1]{\textit{[Résultats numériques à compléter : #1]}}
+
+% ---------- En-tête ----------
+\title{\textbf{Modélisation de la croissance tumorale} \\[0.4em]
+\large Approche hybride~: système multi-agents et EDPs \\[0.2em]
+\large De NetLogo à Mesa}
+\author{Anas A\"it Ali \quad\textbar\quad Mohammed Idriss Tahiri \\
+        2A MIS \\[0.4em]
+        \small Encadrant~: Pr.\ Salma Chabar \\[0.3em]
+        \small Code source~: \url{https://github.com/anasmis/Cancer-Growth-Hybrid-MAS-and-PDEs}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\begin{abstract}
+\noindent
+Ce rapport présente une étude complète de la modélisation de la croissance tumorale par
+système multi-agents (SMA) couplé à une équation aux dérivées partielles (EDP) de
+réaction-diffusion pour l'oxygène. Nous partons des phénomènes biologiques régissant
+l'évolution d'une tumeur (prolifération, hypoxie, nécrose, quiescence, angiogenèse),
+établissons leur traduction mathématique, puis exposons notre démarche en deux temps~:
+un premier prototype développé sous \textsc{NetLogo} pour valider qualitativement les
+mécanismes, suivi d'une implémentation Python utilisant la bibliothèque \textsc{Mesa}
+et un solveur de diffusion explicite. Le rapport se termine par les enseignements
+tirés de ces simulations et laisse explicitement la place aux résultats numériques
+en cours d'extraction.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =============================================================================
+\section{Introduction}
+% =============================================================================
+
+Le cancer est un ensemble de pathologies caractérisées par une prolifération
+incontrôlée de cellules dans un tissu donné. Si la biologie cellulaire et la
+clinique fournissent une description fine des mécanismes en jeu, ces phénomènes
+restent fondamentalement \emph{spatiaux}, \emph{stochastiques} et
+\emph{multi-échelles}~: la prise de décision se fait au niveau cellulaire,
+mais les conséquences (oncogenèse, nécrose centrale, invasion) émergent à
+l'échelle du tissu.
+
+Ce constat justifie le recours à un \textbf{système multi-agents}~: chaque
+cellule est représentée par un agent autonome dont le comportement est régi
+par des règles locales, tandis qu'un \textbf{champ continu} (l'oxygène) gouverné
+par une EDP de réaction-diffusion couple l'ensemble des agents à leur
+micro-environnement.
+
+L'objectif de ce travail est triple~:
+\begin{enumerate}
+    \item identifier les phénomènes biologiques minimaux nécessaires pour
+          reproduire la dynamique d'un nodule tumoral~;
+    \item proposer une formulation mathématique cohérente couplant agents
+          et EDP~;
+    \item comparer une implémentation rapide sous \textsc{NetLogo} à une
+          implémentation Python plus rigoureuse fondée sur \textsc{Mesa}.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{panels_final.png}
+    \caption{Vue d'ensemble de la simulation finale au pas $t = 1600$~:
+    panneau principal de tissu (vue de type H\&E), champ d'oxygène,
+    dynamique des populations et cartes de densité par état.}
+    \label{fig:hero}
+\end{figure}
+
+% =============================================================================
+\section{Le cancer : qu'est-ce qui le gouverne, et comment le modéliser ?}
+% =============================================================================
+
+\subsection{Qu'est-ce que le cancer ?}
+
+Le cancer n'est pas \emph{une} maladie unique mais une famille de
+pathologies caractérisées par la même signature~: une population de
+cellules de l'organisme échappe aux mécanismes de contrôle qui régissent
+normalement leur prolifération, leur différenciation et leur mort. Ces
+cellules transformées se divisent au-delà des besoins du tissu, échappent
+aux signaux d'arrêt, et finissent par former un \emph{néoplasme} (une
+masse) qui altère l'architecture et la fonction de l'organe d'origine,
+puis colonise éventuellement d'autres tissus (métastases).
+
+À l'échelle moléculaire, cette dérégulation résulte de mutations
+accumulées dans les gènes qui contrôlent le cycle cellulaire
+(proto-oncogènes activés en oncogènes, gènes suppresseurs de tumeurs
+inactivés, gènes de réparation de l'ADN défaillants). À l'échelle
+clinique, c'est la \emph{morphologie} et la \emph{dynamique} de
+l'amas cellulaire résultant qui sont observables et qui constituent
+la cible de la modélisation.
+
+\subsection{Ce qui gouverne la croissance d'une tumeur}
+
+Plutôt qu'une cascade biochimique exhaustive, nous résumons ici les
+\emph{forces motrices} qui pilotent macroscopiquement la dynamique
+d'un nodule tumoral solide. Ces forces sont les ingrédients que tout
+modèle de croissance tumorale doit, au minimum, représenter.
+
+\paragraph{1.~La prolifération incontrôlée.}
+Une cellule tumorale conserve, mais en l'amplifiant, la capacité de
+toutes les cellules vivantes à se diviser. Là où une cellule saine
+respecte l'\emph{inhibition de contact} (elle cesse de se diviser
+quand elle est entourée), la cellule tumorale tend à ignorer ce
+signal et continue à proliférer.
+
+\paragraph{2.~La compétition pour les ressources, en particulier l'oxygène.}
+Une tumeur solide est avant tout un \emph{problème de transport}~: les
+cellules consomment de l'oxygène et du glucose à un rythme bien
+supérieur à celui des cellules saines (effet Warburg), mais ces
+nutriments doivent leur parvenir par diffusion depuis les capillaires
+sanguins. Quand la consommation locale dépasse l'apport diffusif, la
+zone devient \emph{hypoxique}, ce qui déclenche les phénomènes
+suivants.
+
+\paragraph{3.~Le basculement phénotypique (quiescence).}
+Sous hypoxie modérée, les cellules tumorales suspendent leur cycle
+cellulaire et entrent en quiescence (état $G_0$). Cet état est
+\emph{réversible}~: si la perfusion s'améliore, les cellules
+reprennent leur division. C'est l'un des mécanismes majeurs de
+résistance aux chimiothérapies, qui ciblent les cellules en division.
+
+\paragraph{4.~La mort par nécrose.}
+Sous hypoxie sévère, la cellule meurt. Contrairement à l'apoptose
+(mort programmée, propre), la nécrose laisse des débris cellulaires
+sur place, ce qui produit la \emph{cavité nécrotique centrale}
+caractéristique des tumeurs solides macroscopiques.
+
+\paragraph{5.~L'environnement tissulaire et vasculaire.}
+La géométrie du réseau vasculaire \emph{détermine} le devenir de la
+tumeur~: une zone bien perfusée laisse prospérer les cellules
+tumorales, tandis qu'une zone éloignée d'un capillaire devient
+hypoxique en quelques pas de temps. La structure spatiale du tissu
+n'est donc pas un décor~: c'est un acteur principal.
+
+\paragraph{6.~La stochasticité et la mutation.}
+Enfin, l'apparition initiale d'une cellule cancéreuse est elle-même
+un événement stochastique~: une cellule saine peut, lors d'une
+division, donner naissance par mutation à une cellule fille tumorale.
+Le hasard joue donc à la fois sur l'amorçage et sur le déroulement
+de la croissance.
+
+\subsection{Comment ce projet a choisi de modéliser cela}
+
+Devant cette description, deux grandes familles d'approches sont
+disponibles~:
+\begin{itemize}
+    \item les modèles \emph{continus} (EDP de réaction-diffusion sur
+          la densité tumorale), élégants mais qui peinent à reproduire
+          fidèlement la stochasticité, la discrétisation cellulaire et
+          la géométrie tissulaire fine~;
+    \item les modèles \emph{discrets multi-agents}, qui représentent
+          chaque cellule comme une entité autonome dotée d'un état et
+          de règles locales, naturellement stochastiques et spatiaux,
+          mais incapables de représenter efficacement la diffusion
+          d'un nutriment.
+\end{itemize}
+
+Nous avons fait le choix d'une approche \emph{hybride}, qui combine
+les deux paradigmes~: un \textbf{système multi-agents} pour les
+cellules (chaque cellule est un agent avec état, règles de division,
+de mort, de migration), \emph{couplé} à une \textbf{équation aux
+dérivées partielles} pour l'oxygène (diffusion-consommation, avec
+les vaisseaux comme sources de Dirichlet). Cette combinaison
+matérialise précisément la rétroaction qui pilote la dynamique~:
+les agents consomment l'oxygène (donc agissent sur l'EDP), et
+l'oxygène local détermine leur état et leur capacité à proliférer
+(donc l'EDP agit sur les agents).
+
+Concrètement, nos choix de modélisation transcrivent chacune des
+six forces motrices identifiées plus haut~:
+
+\begin{table}[H]
+\centering
+\caption{Correspondance entre les forces motrices biologiques et
+nos choix de modélisation.}
+\label{tab:correspondance}
+\begin{tabular}{p{5.5cm}p{8.0cm}}
+\toprule
+Force motrice & Traduction dans notre modèle \\
+\midrule
+1. Prolifération incontrôlée
+& Règle de division stochastique de probabilité $p_{\text{div}}^T$
+sur les agents \texttt{TUMOR} ; inhibition de contact via la
+vérification d'un voisin libre. \\
+\addlinespace
+2. Compétition pour l'oxygène
+& EDP de réaction-diffusion
+$\partial_t c = D\,\Delta c - (\kappa_T \rho_T + \kappa_H \rho_H)\,c$
+avec $\kappa_T \gg \kappa_H$. \\
+\addlinespace
+3. Basculement phénotypique
+& Seuil $O_{\text{qui}}$ sur l'oxygène local~; transition
+\emph{réversible} PROLIFÉRATIF~$\leftrightarrow$~QUIESCENT. \\
+\addlinespace
+4. Mort par nécrose
+& Seuil $O_{\text{nec}} < O_{\text{qui}}$~; transition
+\emph{irréversible}~; les agents nécrosés restent sur la grille
+comme débris. \\
+\addlinespace
+5. Environnement vasculaire
+& Réseau vasculaire généré comme un arbre ramifié~; les pixels
+de vaisseaux sont sources de Dirichlet pour l'EDP et obstacles
+pour les agents. \\
+\addlinespace
+6. Stochasticité et mutation
+& Division saine donnant naissance à une cellule tumorale avec
+probabilité $\mu \sim 10^{-3}$~; tirages aléatoires pour la
+division, la migration et le voisin choisi. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Les sections suivantes décrivent ces choix en détail~: d'abord les
+phénomènes biologiques eux-mêmes (\S\ref{sec:biologie}), puis leur
+formalisation mathématique (\S\ref{sec:theorie}), enfin les deux
+implémentations successives (NetLogo puis Mesa).
+
+% =============================================================================
+\section{Phénomènes biologiques régissant la croissance tumorale}
+\label{sec:biologie}
+% =============================================================================
+
+Avant toute modélisation, il faut isoler les briques biologiques essentielles.
+Nous retenons cinq phénomènes, qui forment la grammaire commune à toutes les
+implémentations qui suivront.
+
+\subsection{Prolifération et inhibition de contact}
+
+Une cellule saine se divise à un rythme strictement contrôlé pour assurer le
+renouvellement tissulaire. Cette division est inhibée par contact~: lorsqu'une
+cellule est entourée d'autres cellules, elle cesse de se diviser. Les cellules
+tumorales perdent en partie cette inhibition, ce qui se traduit par un taux
+de division basal nettement supérieur et une moindre sensibilité au voisinage.
+
+\subsection{Apport vasculaire en oxygène}
+
+L'oxygène est délivré au tissu par le réseau vasculaire. Les capillaires
+imposent localement une concentration en \(\text{O}_2\) proche de celle du
+sang artériolaire (saturation tissulaire). La diffusion de l'oxygène depuis
+ces sources vers le parenchyme suit la loi de Fick.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{coupe_histologie.jpg}
+    \caption{Coupe histologique colorée à l'hématoxyline-éosine d'un
+    tissu vascularisé~: les vaisseaux apparaissent en sombre, les
+    cellules épithéliales en rose. Cette image sert de référence
+    visuelle pour notre panneau «~tissu~» (cf. figure~\ref{fig:hero}).
+    (Source~: image libre, internet.)}
+    \label{fig:histologie}
+\end{figure}
+
+\subsection{Hypoxie et basculement phénotypique (quiescence)}
+
+Lorsque la concentration locale en oxygène descend sous un seuil, les
+cellules tumorales basculent dans un état \emph{quiescent}~: elles arrêtent
+de proliférer mais restent viables. Ce basculement est \emph{réversible}~:
+si l'oxygène revient (par revascularisation, par exemple), les cellules
+reprennent leur cycle prolifératif. Ce mécanisme explique en partie la
+résistance des tumeurs à certaines thérapies ciblant les cellules en division.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{cycle_cellulaire.jpg}
+    \caption{Cycle cellulaire et état de quiescence~: la phase
+    $G_0$ correspond à une sortie réversible du cycle, distincte de
+    la mort cellulaire. (Source~: image libre, internet.)}
+    \label{fig:cycle}
+\end{figure}
+
+\subsection{Nécrose centrale}
+
+Sous un seuil d'oxygène plus bas encore, la cellule meurt par nécrose. À la
+différence de l'apoptose, la nécrose laisse des débris cellulaires sur place~:
+les pixels nécrosés restent occupés, formant la classique \emph{cavité
+nécrotique centrale} des tumeurs solides macroscopiques. Cette structure
+géométrique (couronne proliférative -- couronne quiescente -- c\oe ur nécrotique)
+est un \emph{émergent} typique que le modèle doit reproduire.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[font=\small]
+        % concentric layers
+        \fill[gray!70]            (0,0) circle (1.0);
+        \fill[purple!40]          (0,0) circle (2.0);
+        \fill[purple!70!blue!80]  (0,0) circle (3.0);
+        \fill[pink!50]            (0,0) circle (4.0);
+        % outlines
+        \draw[thick] (0,0) circle (1.0);
+        \draw[thick] (0,0) circle (2.0);
+        \draw[thick] (0,0) circle (3.0);
+        \draw[thick] (0,0) circle (4.0);
+        % labels with leader lines
+        \node[align=center,white,font=\bfseries] at (0,0) {Nécrose\\centrale};
+        \draw[-{Latex[length=2mm]}] (1.5,1.5) -- ++(0.8,0.8)
+            node[anchor=south west,align=left] {Couronne\\quiescente};
+        \draw[-{Latex[length=2mm]}] (2.5,-1.5) -- ++(0.8,-0.8)
+            node[anchor=north west,align=left] {Front\\prolifératif};
+        \draw[-{Latex[length=2mm]}] (-3.5,2.0) -- ++(-0.8,0.5)
+            node[anchor=east,align=right] {Tissu sain\\environnant};
+        % O2 gradient arrow
+        \draw[-{Latex[length=2.5mm]},very thick,blue!60!black]
+            (4.5,-3.5) -- (-4.5,-3.5)
+            node[midway,below,blue!50!black]
+            {Gradient d'O$_2$ croissant \(\rightarrow\) extérieur};
+    \end{tikzpicture}
+    \caption{Structure radiale typique d'un nodule tumoral solide
+    émergeant de notre modèle~: c\oe ur nécrotique (hypoxie sévère),
+    couronne quiescente (hypoxie modérée), front prolifératif
+    (oxygène suffisant), tissu sain à l'extérieur.}
+    \label{fig:radial}
+\end{figure}
+
+\subsection{Mutation et chimiotactisme}
+
+Enfin, deux phénomènes secondaires mais importants~:
+\begin{itemize}
+    \item lors d'une division saine, une probabilité faible (\(\sim 10^{-3}\))
+          conduit à l'apparition d'une cellule fille \emph{tumorale} par
+          mutation~;
+    \item les cellules tumorales prolifératives manifestent une
+          \emph{motilité orientée} vers les zones plus oxygénées
+          (chimiotactisme remontant le gradient d'\(\text{O}_2\)).
+\end{itemize}
+
+% =============================================================================
+\section{Théorie mathématique du modèle}
+\label{sec:theorie}
+% =============================================================================
+
+\subsection{Domaine et discrétisation}
+
+Le tissu est représenté par une grille cartésienne
+\(\Omega = \{0,\dots,W-1\}\times\{0,\dots,H-1\}\), avec dans nos expériences
+\(W = H = 80\). Chaque site \((x,y)\) peut être occupé par~:
+\begin{itemize}
+    \item un \emph{vaisseau} (source d'oxygène, site rigide)~;
+    \item zéro, une ou plusieurs cellules~;
+    \item des débris nécrotiques (qui bloquent le site).
+\end{itemize}
+
+Le temps est discrétisé en pas \(\Delta t\). À chaque pas, deux mises à jour
+alternent~:
+\begin{enumerate}
+    \item plusieurs sous-pas d'EDP pour le champ d'oxygène~;
+    \item un balayage stochastique des agents (mise à jour d'état, division,
+          migration).
+\end{enumerate}
+
+\subsection{Équation de réaction-diffusion pour l'oxygène}
+
+Soit \(c(\mathbf{x},t)\) la concentration en oxygène. On considère
+l'équation de réaction-diffusion
+\begin{equation}
+    \frac{\partial c}{\partial t}
+    = D_{\text{O}_2}\,\Delta c
+    \;-\; \bigl(\kappa_T \rho_T(\mathbf{x},t) + \kappa_H \rho_H(\mathbf{x},t)\bigr)\,c,
+    \label{eq:pde}
+\end{equation}
+avec~:
+\begin{itemize}
+    \item \(D_{\text{O}_2}\) le coefficient de diffusion~;
+    \item \(\rho_T,\rho_H\) les densités locales (par pixel) de cellules
+          tumorales et saines vivantes~;
+    \item \(\kappa_T,\kappa_H\) leurs taux de consommation. Dans notre
+          paramétrage, \(\kappa_T \gg \kappa_H\) (un facteur 30) pour
+          refléter le métabolisme glycolytique exacerbé des cellules
+          tumorales (effet Warburg).
+\end{itemize}
+
+\paragraph{Conditions aux limites et sources.}
+Les vaisseaux imposent une condition de Dirichlet
+\(c(\mathbf{x},t) = c_{\text{vessel}}\) sur l'ensemble \(\mathcal{V}\) des
+pixels de la vasculature. On utilise des conditions de Neumann implicites
+aux bords du domaine (flux nul, implanté par l'absence de mise à jour aux
+bords du laplacien discret).
+
+\paragraph{Schéma numérique.}
+Le laplacien est discrétisé par différences finies à cinq points~:
+\begin{equation}
+    \Delta c_{i,j}
+    \approx \frac{c_{i+1,j} + c_{i-1,j} + c_{i,j+1} + c_{i,j-1} - 4 c_{i,j}}{\Delta x^2}.
+\end{equation}
+Le schéma temporel est explicite (Euler progressif). Avec \(\Delta x = 1\)
+et \(D_{\text{O}_2} = 1\), la condition CFL impose \(\Delta t < 0{,}25\)~;
+nous choisissons \(\Delta t = 0{,}1\), et 3~sous-pas d'EDP par pas d'agents
+pour assurer la séparation d'échelles entre diffusion (rapide) et dynamique
+cellulaire (lente).
+
+\subsection{Réseau vasculaire}
+
+La vasculature est générée comme un \emph{arbre branché}~: chaque artère
+principale est tirée depuis un bord du domaine avec un angle aléatoire,
+puis se divise récursivement en branches de longueur décroissante et d'angle
+perturbé. La structure obtenue, rasterisée sur la grille, fournit un masque
+booléen \(\mathcal{V}\) qui sert à la fois de support pour la condition de
+Dirichlet et d'obstacle pour les agents.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{vasculature.png}
+    \caption{Réseau vasculaire généré par croissance récursive ramifiée
+    (à gauche) et champ d'oxygène associé après initialisation
+    (à droite). Les vaisseaux imposent une condition de Dirichlet
+    $c = c_{\text{vessel}} = 100$.}
+    \label{fig:vasculature}
+\end{figure}
+
+\subsection{Règles d'évolution des agents}
+
+À chaque pas, chaque agent applique les règles suivantes dans l'ordre.
+
+\paragraph{Mise à jour d'état.}
+Soit \(o\) l'oxygène local. On définit deux seuils \(O_{\text{nec}} < O_{\text{qui}}\).
+\begin{equation}
+    \text{état} =
+    \begin{cases}
+        \text{NÉCROTIQUE} & \text{si } o < O_{\text{nec}},\\
+        \text{QUIESCENT}  & \text{si } O_{\text{nec}} \le o < O_{\text{qui}}\ \text{(cellules tumorales)},\\
+        \text{PROLIFÉRATIF} & \text{si } o \ge O_{\text{qui}}\ \text{(cellules tumorales)},\\
+        \text{SAIN} & \text{(cellule saine, si } o \ge O_{\text{nec}}\text{)}.
+    \end{cases}
+\end{equation}
+La transition vers l'état nécrotique est \emph{irréversible}~; les autres
+transitions tumorales (PROLIFÉRATIF \(\leftrightarrow\) QUIESCENT) sont
+réversibles.
+
+\paragraph{Probabilité de division (cellules tumorales).}
+Pour modéliser la dépendance de la division à l'oxygène, on adopte une
+fonction de Hill
+\begin{equation}
+    f_{\text{O}_2}(o) = \frac{o^n}{K^n + o^n},
+\end{equation}
+avec \(n = 2\) et \(K = 40\). La probabilité de division d'une cellule
+tumorale proliférative pendant un pas vaut alors
+\begin{equation}
+    p_{\text{div}}^{T}(o) = p_0^{T}\, f_{\text{O}_2}(o),
+\end{equation}
+où \(p_0^{T}\) est la probabilité maximale de division (\(\approx 0{,}22\)
+dans notre paramétrage). La division n'a lieu que s'il existe un voisin
+libre dans le voisinage de Moore (\emph{inhibition de contact}).
+
+\paragraph{Cellules saines et mutation.}
+Les cellules saines se divisent avec probabilité \(p_0^{H}\) (faible, \(\sim 5\cdot 10^{-3}\)),
+indépendamment de l'oxygène (tant qu'elles ne sont pas nécrosées). À chaque
+division, la cellule fille est tumorale avec probabilité \(\mu \sim 10^{-3}\)~:
+c'est le seul mécanisme \emph{stochastique} de naissance d'un nouveau clone
+tumoral à partir du tissu sain.
+
+\paragraph{Motilité (chimiotactisme tumoral).}
+Une cellule tumorale proliférative tente, avec probabilité \(m\) (motilité),
+de migrer vers un voisin libre. Avec probabilité 0,7 elle choisit le voisin
+libre de plus haute \(\text{O}_2\), et avec probabilité 0,3 elle choisit au
+hasard (bruit assurant l'exploration).
+
+\subsection{Couplage agents -- EDP}
+
+Le couplage repose sur deux flux d'information opposés~:
+\begin{itemize}
+    \item \textbf{Agents \(\to\) EDP}~: à chaque pas, on construit les
+          champs de densité \(\rho_T,\rho_H\) à partir des positions des
+          agents vivants~; ces champs alimentent le terme de consommation
+          dans \eqref{eq:pde}.
+    \item \textbf{EDP \(\to\) Agents}~: chaque agent lit la valeur de
+          \(c\) à sa position pour décider de son état et de sa division.
+\end{itemize}
+Cette boucle de rétroaction est précisément ce qui rend la dynamique
+non triviale~: une zone densément tumorale se prive elle-même d'oxygène,
+ce qui produit la quiescence puis la nécrose en son c\oe ur.
+
+% =============================================================================
+\section{Implémentation NetLogo (prototype)}
+% =============================================================================
+
+\subsection{Pourquoi commencer par NetLogo}
+
+\textsc{NetLogo} est un environnement de programmation multi-agents qui
+permet de prototyper rapidement~: la grille (\emph{patches}) est intégrée,
+les agents (\emph{turtles}) sont natifs, et l'interface graphique est
+générée automatiquement à partir de \emph{sliders} et de \emph{buttons}.
+Il s'agissait pour nous d'un terrain de jeu idéal pour valider
+\emph{qualitativement} les règles biologiques avant tout investissement
+dans une implémentation plus lourde.
+
+\begin{figure}[H]
+    \centering
+    \animategraphics[width=0.85\linewidth,controls,loop,autoplay]{1}{netlogo1_anim_}{1}{5}
+    \caption{Animation du premier modèle NetLogo (\texttt{1stModel.nlogox})~:
+    cinq instantanés à 1~image/s. On observe la croissance prolifératve
+    (cellules vertes), le basculement en quiescence (jaune), puis
+    l'effondrement nécrotique (gris) quand l'O$_2$ global est épuisé.
+    Les boutons \emph{setup}/\emph{go}, les compteurs par état et le
+    graphique de dynamique cellulaire sont visibles dans l'interface.
+    Lecture nécessite un visualiseur compatible (Adobe Reader, Okular).}
+    \label{fig:netlogo1}
+\end{figure}
+
+\subsection{Premier modèle NetLogo : tout NetLogo}
+
+Le premier prototype (fichier \texttt{netlogo/1stModel.nlogox}) est
+\emph{intégralement} écrit en NetLogo~:
+\begin{itemize}
+    \item les \emph{patches} portent une variable \texttt{oxygen} mise à
+          jour à chaque tick par la primitive \texttt{diffuse oxygen 0.5}~;
+    \item l'oxygène est initialisé uniformément à 100 et consommé
+          localement par chaque cellule présente sur le patch~;
+    \item les agents (\emph{turtles}) ont un attribut \texttt{state}
+          parmi \emph{PROLIFERATIVE}, \emph{QUIESCENT}, \emph{NECROTIC}~;
+    \item un mécanisme d'\emph{hystérésis} (seuil $\delta_O$) stabilise
+          la transition entre proliférative et quiescente~;
+    \item la division suit une fonction de Hill,
+          $f_{O_2}(o) = o^n / (K^n + o^n)$ avec $n = 2$, $K = 50$~;
+    \item le chimiotactisme est implémenté via
+          \texttt{max-one-of neighbors [oxygen]}~;
+    \item un mécanisme de \emph{lyse cellulaire} retire lentement les
+          débris nécrotiques (2~\% de probabilité de disparition par tick).
+\end{itemize}
+La figure~\ref{fig:netlogo1} en présente l'interface et un état final
+typique. On y voit clairement la limitation principale~: il n'y a pas
+de \emph{source} d'oxygène, donc l'O$_2$ s'épuise globalement et toutes
+les cellules finissent nécrotiques (104~cellules nécrotiques résiduelles,
+plus aucune cellule vivante).
+
+\subsection{Deuxième modèle NetLogo : couplage avec Python}
+
+Pour dépasser ces limites, un second modèle (\texttt{netlogo/2ndModel.nlogox})
+introduit le \emph{couplage NetLogo--Python} via l'extension officielle
+\texttt{py}. NetLogo conserve la gestion des agents mais délègue à
+Python (numpy) la résolution de l'EDP de diffusion-réaction. La
+boucle d'un tick est résumée dans la figure~\ref{fig:couplage_np}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{couplage_netlogo_python.png}
+    \caption{Architecture du couplage NetLogo--Python~: à chaque tick,
+    NetLogo envoie les grilles de consommation et de sources à Python via
+    \texttt{py:set}, qui résout
+    $\partial_t c = D\nabla^2 c + S - Q$ avec numpy, puis renvoie le
+    champ mis à jour à NetLogo via \texttt{py:runresult}.}
+    \label{fig:couplage_np}
+\end{figure}
+
+Ce second modèle introduit aussi des sources d'oxygène \emph{spatialisées}
+(plusieurs disques de patches émettant de l'O$_2$), une population de
+cellules saines (\emph{HEALTHY}, en rose) et un foyer tumoral initial
+distinct (\emph{TUMOR}, en vert).
+
+\begin{figure}[H]
+    \centering
+    \animategraphics[width=0.85\linewidth,controls,loop,autoplay]{1}{netlogo2_anim_}{1}{5}
+    \caption{Animation du second modèle NetLogo (\texttt{2ndModel.nlogox})
+    couplé à Python via l'extension \texttt{py}~: cinq instantanés à
+    1~image/s. On distingue le tissu sain (rose), le foyer tumoral
+    prolifératif (vert), et la transition massive vers la quiescence
+    (jaune) une fois la zone tumorale dense. La structuration spatiale
+    tumeur~/~tissu sain et le basculement massif vers la quiescence
+    émergent naturellement de la compétition pour l'O$_2$.}
+    \label{fig:netlogo2}
+\end{figure}
+
+\subsection{Limites observées}
+
+Malgré le saut qualitatif apporté par le couplage Python, l'expérience
+NetLogo nous a révélé plusieurs limites structurelles~:
+\begin{enumerate}
+    \item la primitive \texttt{diffuse} (modèle~1) ne permet pas un
+          contrôle fin du coefficient de diffusion ni du schéma
+          numérique~; il est difficile d'imposer une condition CFL ou
+          de raffiner localement~;
+    \item le couplage \texttt{py} (modèle~2) introduit une sérialisation
+          coûteuse à chaque tick (passage de grilles via \texttt{py:set}
+          puis \texttt{py:runresult})~;
+    \item l'extraction de données quantitatives (séries temporelles
+          exhaustives, cartes de densité, comptages par état) reste
+          laborieuse en dehors des graphes intégrés~;
+    \item au-delà de quelques milliers d'agents, les performances
+          se dégradent rapidement, en particulier en mode 3D ou avec
+          la vue \emph{patches}.
+\end{enumerate}
+Ces constats nous ont conduits à migrer vers une implémentation Python
+\emph{pure}, qui élimine la sérialisation et permet un schéma EDP
+explicite parfaitement maîtrisé.
+
+% =============================================================================
+\section{Projet Mesa (implémentation finale)}
+% =============================================================================
+
+\subsection{Démarche incrémentale}
+
+Plutôt que d'écrire d'emblée le modèle complet, nous l'avons construit en
+quatre étapes successives, chacune n'ajoutant qu'un seul ingrédient~: cela
+nous a permis de vérifier, à chaque palier, que le comportement obtenu
+restait cohérent avec ce qui était attendu, et d'isoler les bugs au plus tôt.
+
+\paragraph{Étape 1 --- SMA pur (sans EDP).}
+La première version ne contenait que les règles d'agents~: cellules saines
+et tumorales placées sur la grille, division stochastique, inhibition de
+contact, mutation. Aucun champ continu n'était considéré~; les cellules
+tumorales se divisaient indéfiniment tant qu'un voisin était libre. Comme
+attendu, on observait une croissance \emph{exponentielle non bornée} de la
+tumeur jusqu'à saturation complète du domaine~: aucune cavité nécrotique,
+aucune structuration spatiale. Cette version a néanmoins permis de valider
+la mécanique de base de Mesa (grille, agents, \texttt{DataCollector}).
+
+\paragraph{Étape 2 --- Ajout de l'EDP d'oxygène.}
+Nous avons ensuite introduit le champ continu \(c(\mathbf{x},t)\) et son
+intégrateur explicite (laplacien à 5~points, schéma d'Euler). À ce stade,
+l'oxygène diffuse et est consommé par les cellules, mais \emph{aucune
+source} n'est encore définie~: le champ s'épuise globalement, toutes les
+cellules finissent par devenir nécrotiques. Cette étape a servi à valider
+l'intégrateur et à mesurer la condition CFL effective.
+
+\paragraph{Étape 3 --- Source ponctuelle simple.}
+Pour ré-injecter de l'oxygène, nous avons d'abord placé une \emph{source
+ponctuelle unique} au centre du domaine (un seul pixel maintenu à
+\(c_{\text{vessel}}\) par condition de Dirichlet). Le résultat est
+immédiatement plus intéressant~: une structure radiale apparaît, avec une
+zone proliférative près de la source, une couronne quiescente, et une
+nécrose en périphérie. C'est notre première reproduction qualitative du
+motif tumoral attendu, mais la géométrie reste artificielle (symétrie
+circulaire imposée par la source unique).
+
+\paragraph{Étape 4 --- Vasculature réaliste et tissu structuré.}
+Enfin, nous avons remplacé la source ponctuelle par un \emph{réseau de
+vaisseaux} branchés (cf.\ section précédente), et caractérisé le tissu
+autour~: les pixels vasculaires deviennent à la fois des sources de
+Dirichlet pour l'EDP et des obstacles pour les agents (les cellules ne
+peuvent ni se placer ni migrer dessus). Le tissu de fond est rempli à
+densité contrôlée par des cellules saines, qui consomment elles aussi de
+l'oxygène (à un taux bien plus faible que les cellules tumorales).
+On obtient alors une morphologie tumorale gouvernée par la
+\emph{géométrie locale du réseau vasculaire}~: les zones éloignées d'un
+vaisseau deviennent rapidement hypoxiques, et la nécrose se développe
+préférentiellement dans les zones mal perfusées, exactement comme dans
+une coupe histologique réelle.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        stage/.style={draw,thick,rounded corners=3pt,minimum width=3.0cm,
+                     minimum height=2.0cm,align=center,fill=#1,
+                     blur shadow={shadow blur steps=4}},
+        arrow/.style={-{Latex[length=3mm]},very thick,gray!60!black},
+    ]
+        \node[stage=red!15]    (s1) at (0,0)  {\textbf{Étape 1}\\SMA pur\\\scriptsize croissance\\\scriptsize exponentielle};
+        \node[stage=orange!20] (s2) at (4,0)  {\textbf{Étape 2}\\+ EDP O$_2$\\\scriptsize sans source\\\scriptsize nécrose globale};
+        \node[stage=yellow!25] (s3) at (8,0)  {\textbf{Étape 3}\\Source ponctuelle\\\scriptsize symétrie\\\scriptsize radiale};
+        \node[stage=green!25]  (s4) at (12,0) {\textbf{Étape 4}\\Vasculature\\\scriptsize +~tissu sain\\\scriptsize morphologie\\\scriptsize réaliste};
+        \draw[arrow] (s1) -- (s2);
+        \draw[arrow] (s2) -- (s3);
+        \draw[arrow] (s3) -- (s4);
+        \node[below=0.4cm of s1,gray!50!black,font=\itshape\scriptsize,align=center]
+            {pas de\\rétroaction};
+        \node[below=0.4cm of s2,gray!50!black,font=\itshape\scriptsize,align=center]
+            {O$_2$ s'épuise\\globalement};
+        \node[below=0.4cm of s3,gray!50!black,font=\itshape\scriptsize,align=center]
+            {géométrie\\artificielle};
+        \node[below=0.4cm of s4,gray!50!black,font=\itshape\scriptsize,align=center]
+            {modèle\\final};
+    \end{tikzpicture}
+    \caption{Progression incrémentale de l'implémentation Mesa. Chaque
+    étape n'ajoute qu'un seul ingrédient au modèle précédent, ce qui
+    permet d'isoler les effets de chaque mécanisme.}
+    \label{fig:steps}
+\end{figure}
+
+\subsection{Architecture}
+
+L'implémentation finale repose sur trois fichiers Python~:
+\begin{itemize}
+    \item \texttt{oxygen\_pde.py}~: génération de la vasculature et
+          intégrateur explicite de l'EDP de l'oxygène~;
+    \item \texttt{tumeurMAS.py}~: définition des agents \texttt{CellAgent}
+          et du modèle Mesa \texttt{TumorModel}~;
+    \item \texttt{run\_simulation.py}~: orchestrateur central qui agrège
+          toute la configuration, lance la simulation et produit
+          l'animation matplotlib.
+\end{itemize}
+
+La bibliothèque \textsc{Mesa} fournit l'infrastructure SMA standard~:
+\texttt{Model}, \texttt{Agent}, grille \texttt{MultiGrid}, et un
+\texttt{DataCollector} qui enregistre à chaque pas les comptages par état.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        mod/.style={draw,thick,rounded corners=3pt,minimum width=4.0cm,
+                    minimum height=1.6cm,align=center,
+                    blur shadow={shadow blur steps=4}},
+        flow/.style={-{Latex[length=3mm]},thick},
+        anno/.style={font=\footnotesize\itshape,gray!50!black},
+    ]
+        \node[mod,fill=blue!15]   (env)  at (0,0)
+            {\texttt{oxygen\_pde.py}\\\scriptsize Vasculature\\
+             \scriptsize EDP de l'oxygène};
+        \node[mod,fill=purple!15] (mas)  at (0,-2.5)
+            {\texttt{tumeurMAS.py}\\\scriptsize \texttt{CellAgent}\\
+             \scriptsize \texttt{TumorModel}};
+        \node[mod,fill=green!15]  (run)  at (6.5,-1.25)
+            {\texttt{run\_simulation.py}\\\scriptsize \texttt{CONFIG}\\
+             \scriptsize animation matplotlib};
+        \draw[flow] (env.south) -- (mas.north)
+            node[midway,right,anno] {importe};
+        \draw[flow] (mas.east)  -- (run.west)
+            node[midway,above,anno] {importe};
+        \draw[flow] (env.east)  -- (run.north west)
+            node[midway,above right,anno] {importe};
+        % Output box
+        \node[draw,thick,fill=gray!10,rounded corners=3pt,
+              minimum width=4.0cm,minimum height=1.6cm,align=center]
+              (out) at (6.5,-4.5)
+              {Sorties\\\scriptsize figures, CSV, animation};
+        \draw[flow] (run.south) -- (out.north);
+    \end{tikzpicture}
+    \caption{Architecture en trois modules de l'implémentation Mesa~:
+    \texttt{oxygen\_pde.py} fournit l'environnement (vasculature et
+    EDP), \texttt{tumeurMAS.py} implémente les agents et le modèle,
+    \texttt{run\_simulation.py} centralise la configuration et
+    produit les sorties.}
+    \label{fig:archi}
+\end{figure}
+
+\subsection{Paramètres centralisés}
+
+Tous les paramètres réglables ont été regroupés dans un dictionnaire
+\texttt{CONFIG} en tête de \texttt{run\_simulation.py}, ce qui permet
+de balayer un espace de paramètres sans toucher au c\oe ur du code.
+
+\begin{table}[H]
+\centering
+\caption{Paramètres principaux de la simulation.}
+\label{tab:params}
+\begin{tabular}{lll}
+\toprule
+Catégorie & Paramètre & Valeur \\
+\midrule
+Grille          & \(W \times H\)                & \(80 \times 80\) \\
+Population init.& tumeur initiale               & 25 cellules \\
+                & densité de tissu sain         & \(0{,}55\) \\
+EDP             & \(D_{\text{O}_2}\)            & \(1{,}0\) \\
+                & \(c_{\text{vessel}}\)         & \(100\) \\
+                & \(\kappa_T\)                  & \(0{,}6\) \\
+                & \(\kappa_H\)                  & \(0{,}02\) \\
+                & sous-pas EDP/agents           & \(3\) \\
+Seuils          & \(O_{\text{nec}}\)            & \(5{,}0\) \\
+                & \(O_{\text{qui}}\)            & \(12{,}0\) \\
+Cinétique       & \(p_0^T\)                     & \(0{,}22\) \\
+                & \(p_0^H\)                     & \(0{,}005\) \\
+                & \(\mu\) (mutation)            & \(0{,}001\) \\
+                & motilité tumorale             & \(0{,}30\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Visualisation}
+
+L'animation produite par \texttt{run\_simulation.py} comporte sept
+panneaux disposés en grille~:
+\begin{itemize}
+    \item un panneau principal \og tissu \fg{} (vue de type
+          hématoxyline-éosine) montrant les cellules colorées par état
+          et les vaisseaux en rouge~;
+    \item le champ d'oxygène~;
+    \item une courbe d'évolution des populations par état~;
+    \item quatre cartes de densité (saines, prolifératives, quiescentes,
+          nécrotiques) pour visualiser la structuration spatiale.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{snapshot_t0400.png}
+    \caption{Capture des sept panneaux à un pas intermédiaire
+    ($t = 400$). On distingue le front prolifératif au pourtour du
+    nodule tumoral, la couronne quiescente et l'amorce de nécrose en
+    périphérie de la zone tumorale dense.}
+    \label{fig:snapshot400}
+\end{figure}
+
+\subsection{Extrait de code clé}
+
+Le c\oe ur du couplage agents -- EDP tient en quelques lignes (extraites
+de \texttt{tumeurMAS.py})~:
+
+\begin{lstlisting}[caption={Pas de temps du modèle couplé.},label={lst:step}]
+def step(self):
+    self.datacollector.collect(self)
+    if not self.agents:
+        self.running = False
+        return
+    tumor, healthy = self._build_density_maps()
+    for _ in range(3):
+        self.env.step(tumor, healthy)
+    self.agents.shuffle_do("step")
+\end{lstlisting}
+
+et pour la division tumorale dépendante de l'oxygène~:
+
+\begin{lstlisting}[caption={Probabilité de division gouvernée par une fonction de Hill.}]
+o2 = self._local(self.model.env.oxygen)
+n, K = 2, 40.0
+fO = (o2 ** n) / (K ** n + o2 ** n)
+p_div = self.TUMOR_DIV_PROB * fO
+if self.random.random() < p_div:
+    child = CellAgent(self.model, ctype="TUMOR")
+    self.model.grid.place_agent(child, free)
+\end{lstlisting}
+
+\subsection{Évolution temporelle (instantanés)}
+
+La figure~\ref{fig:snapshots} présente une séquence d'instantanés à
+différents pas de la simulation. On observe~: (i)~la mise en place
+rapide du gradient d'oxygène autour des vaisseaux, (ii)~l'expansion
+du nodule tumoral le long des zones bien perfusées, (iii)~l'apparition
+de la nécrose dès que la consommation locale en oxygène dépasse l'apport
+diffusif.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.32\linewidth}
+        \includegraphics[width=\linewidth]{snapshot_t0050.png}
+        \caption{$t = 50$}
+    \end{subfigure}
+    \begin{subfigure}{0.32\linewidth}
+        \includegraphics[width=\linewidth]{snapshot_t0200.png}
+        \caption{$t = 200$}
+    \end{subfigure}
+    \begin{subfigure}{0.32\linewidth}
+        \includegraphics[width=\linewidth]{snapshot_t0400.png}
+        \caption{$t = 400$}
+    \end{subfigure}\\[0.6em]
+    \begin{subfigure}{0.32\linewidth}
+        \includegraphics[width=\linewidth]{snapshot_t0800.png}
+        \caption{$t = 800$}
+    \end{subfigure}
+    \begin{subfigure}{0.32\linewidth}
+        \includegraphics[width=\linewidth]{snapshot_t1200.png}
+        \caption{$t = 1200$}
+    \end{subfigure}
+    \begin{subfigure}{0.32\linewidth}
+        \includegraphics[width=\linewidth]{snapshot_t1600.png}
+        \caption{$t = 1600$}
+    \end{subfigure}
+    \caption{Instantanés de la simulation à six pas de temps. La nécrose
+    centrale apparaît clairement à mesure que la zone tumorale se prive
+    d'oxygène par auto-consommation.}
+    \label{fig:snapshots}
+\end{figure}
+
+\subsection{Animation embarquée}
+
+Le PDF intègre l'animation complète de la simulation (figure~\ref{fig:anim}).
+La lecture nécessite un visualiseur supportant les animations PDF, comme
+\textsc{Adobe Acrobat Reader} ou \textsc{Okular}~; les visualiseurs
+intégrés aux navigateurs ne la liront pas. Les boutons \emph{Play}, \emph{Pause}
+et \emph{Step} apparaissent au survol de la figure.
+
+\begin{figure}[H]
+    \centering
+    \animategraphics[width=0.95\linewidth,controls,loop,autoplay]{12}{frames/frame_}{000}{061}
+    \caption{Animation de l'ensemble de la simulation (1601 pas,
+    échantillonnés tous les 26 pas, 12~images par seconde).}
+    \label{fig:anim}
+\end{figure}
+
+\subsection{Avantages par rapport à NetLogo}
+
+Le passage à Mesa nous apporte~:
+\begin{itemize}
+    \item un schéma d'EDP \emph{explicite, contrôlé et instrumenté}
+          (laplacien à 5 points, condition CFL maîtrisée)~;
+    \item un \texttt{DataCollector} natif qui produit directement un
+          \texttt{DataFrame} pandas exploitable~;
+    \item la flexibilité de Python (numpy, scipy, matplotlib) pour
+          l'extraction de figures publiables~;
+    \item de meilleures performances pour les tailles de grille et
+          populations qui nous intéressent.
+\end{itemize}
+
+% =============================================================================
+\section{Résultats numériques}
+% =============================================================================
+
+\subsection{Cinétique des populations}
+
+La figure~\ref{fig:populations} présente l'évolution des quatre populations
+au cours de la simulation. Les valeurs numériques détaillées (comptages
+finaux, instants caractéristiques) sont reportées dans le tableau~\ref{tab:numres}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{populations.png}
+    \caption{Évolution des comptages par état (HEALTHY, PROLIFERATIVE,
+    QUIESCENT, NECROTIC) en fonction du pas de simulation.}
+    \label{fig:populations}
+\end{figure}
+
+\subsection{Croissance de la zone nécrotique}
+
+Pour quantifier la cavité nécrotique, on calcule à chaque pas le
+\emph{rayon de giration} de l'ensemble des cellules nécrotiques~:
+$R(t) = \sqrt{\langle \|\mathbf{x}_i - \bar{\mathbf{x}}\|^2 \rangle_i}$.
+Cette quantité capture la dispersion spatiale du c\oe ur nécrotique et,
+en pratique, sa taille effective.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{necrotic_radius.png}
+    \caption{Rayon de giration de la zone nécrotique au cours du temps.}
+    \label{fig:necro_radius}
+\end{figure}
+
+\subsection{Cartes de densité finales}
+
+La figure~\ref{fig:density_final} agrège les quatre cartes de densité au
+pas final. On retrouve la structuration radiale attendue~: nécrose
+concentrée dans les zones éloignées des vaisseaux, quiescence en couronne
+intermédiaire, prolifération au front de l'invasion.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{density_final.png}
+    \caption{Cartes de densité par état au pas final.}
+    \label{fig:density_final}
+\end{figure}
+
+\subsection{Synthèse numérique}
+
+Les résultats numériques bruts sont exportés dans \texttt{figures/timeseries.csv}
+(série temporelle complète) et résumés dans \texttt{figures/numerical\_summary.txt}.
+Ces fichiers sont régénérés à chaque exécution de \texttt{generate\_report\_assets.py}.
+
+\input{figures/numerical_summary_table.tex}
+
+% =============================================================================
+\section{Conclusions et perspectives}
+% =============================================================================
+
+\subsection{Ce que nous avons appris}
+
+\paragraph{Sur la biologie.}
+La structuration spatiale typique d'une tumeur solide -- c\oe ur nécrotique,
+couronne quiescente, front prolifératif -- émerge naturellement d'un jeu
+de règles très restreint, dès lors que l'on couple correctement une
+règle de bascule sur l'oxygène à une équation de diffusion-consommation.
+Aucun ingrédient supplémentaire (cytokines, immunité, angiogenèse active)
+n'est nécessaire pour reproduire qualitativement ce motif.
+
+\paragraph{Sur la modélisation.}
+Le couplage \emph{agents -- EDP} est plus qu'une commodité technique~: il
+matérialise la rétroaction négative entre densité tumorale locale et
+disponibilité en oxygène, sans laquelle la dynamique se réduit à une
+croissance exponentielle inintéressante. La séparation d'échelles
+(plusieurs sous-pas d'EDP par pas d'agents) est essentielle pour la
+stabilité numérique et la pertinence biologique.
+
+\paragraph{Sur les outils.}
+\textsc{NetLogo} reste un excellent outil de \emph{prototypage} et
+d'enseignement, mais ses primitives intégrées limitent rapidement la
+rigueur numérique et l'analyse quantitative. \textsc{Mesa}, couplée à
+l'écosystème scientifique Python, offre un compromis bien plus favorable
+dès lors que l'objectif n'est plus seulement illustratif mais analytique.
+
+\subsection{Limites de notre modèle}
+
+\begin{itemize}
+    \item Le réseau vasculaire est \emph{statique}~: nous ne modélisons ni
+          l'angiogenèse induite par les facteurs VEGF, ni la
+          destruction de vaisseaux par la pression tumorale.
+    \item Un unique champ continu (l'oxygène) est considéré~: glucose,
+          pH, facteurs de croissance et populations immunitaires sont
+          absents.
+    \item Les cellules n'ont pas de cycle cellulaire interne explicite,
+          ni d'horloge de division (G1/S/G2/M).
+    \item Les nécroses laissent des débris occupant le pixel
+          indéfiniment, sans phénomène de lyse ni de remodelage tissulaire.
+\end{itemize}
+
+\subsection{Perspectives}
+
+Les extensions naturelles, par ordre de coût d'implémentation~:
+\begin{enumerate}
+    \item ajouter un second champ EDP (glucose ou pH), avec ses propres
+          seuils, pour rendre le métabolisme plus réaliste~;
+    \item modéliser l'angiogenèse en faisant croître dynamiquement le
+          masque \(\mathcal{V}\) selon un champ de VEGF émis par les
+          cellules quiescentes~;
+    \item introduire une population d'agents \og immunitaires \fg{}
+          (lymphocytes T) avec des règles d'attaque ciblée sur les
+          cellules tumorales~;
+    \item lancer un balayage systématique de paramètres (\emph{parameter
+          sweep}) pour cartographier les régimes morphologiques
+          (compact, papillaire, invasif).
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        core/.style={draw,thick,fill=gray!15,rounded corners=3pt,
+                     minimum width=4.0cm,minimum height=1.6cm,
+                     align=center,blur shadow={shadow blur steps=4}},
+        ext/.style={draw,thick,fill=#1,rounded corners=3pt,
+                    minimum width=3.5cm,minimum height=1.4cm,
+                    align=center,blur shadow={shadow blur steps=4}},
+        flow/.style={-{Latex[length=3mm]},thick},
+    ]
+        \node[core] (m) at (0,0)
+            {\textbf{Modèle actuel}\\
+             \scriptsize agents + EDP O$_2$\\
+             \scriptsize vasculature statique};
+        \node[ext=orange!25]  (vegf) at (-5,2.5)
+            {Second champ EDP\\\scriptsize glucose / pH / VEGF};
+        \node[ext=green!25]   (ang)  at (5,2.5)
+            {Angiogenèse\\\scriptsize $\mathcal{V}$ dynamique\\
+             \scriptsize pilotée par VEGF};
+        \node[ext=cyan!25]    (imm)  at (-5,-2.5)
+            {Cellules immunitaires\\\scriptsize lymphocytes T\\
+             \scriptsize règles d'attaque};
+        \node[ext=red!20]     (sweep) at (5,-2.5)
+            {Balayage de paramètres\\\scriptsize cartographie\\
+             \scriptsize morphologique};
+        \draw[flow] (m) -- (vegf);
+        \draw[flow] (m) -- (ang);
+        \draw[flow] (m) -- (imm);
+        \draw[flow] (m) -- (sweep);
+    \end{tikzpicture}
+    \caption{Extensions envisagées du modèle actuel. Le c\oe ur
+    (agents + EDP O$_2$) peut être enrichi par~: un second champ
+    biochimique, une vasculature dynamique (angiogenèse), une
+    population immunitaire, et un balayage systématique de paramètres.}
+    \label{fig:extensions}
+\end{figure}
+
+% =============================================================================
+\section*{Références}
+\addcontentsline{toc}{section}{Références}
+% =============================================================================
+
+\begin{thebibliography}{9}
+
+\bibitem{anderson1998}
+A.~R.~A. Anderson, M.~A.~J. Chaplain,
+\emph{Continuous and discrete mathematical models of tumor-induced angiogenesis},
+Bull. Math. Biol., 60(5):857--899, 1998.
+
+\bibitem{macklin2009}
+P.~Macklin et al.,
+\emph{Multiscale modelling and nonlinear simulation of vascular tumour growth},
+J. Math. Biol., 58(4--5):765--798, 2009.
+
+\bibitem{mesa}
+J.~Kazil, D.~Masad, A.~Crooks,
+\emph{Utilizing Python for Agent-Based Modeling: The Mesa Framework},
+SBP-BRiMS, 2020.
+
+\bibitem{netlogo}
+U.~Wilensky, \emph{NetLogo}, Center for Connected Learning and
+Computer-Based Modeling, Northwestern University, 1999.
+
+\end{thebibliography}
+
+\end{document}

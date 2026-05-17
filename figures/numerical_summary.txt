@@ -1,0 +1,21 @@
+============================================================
+  RESUME NUMERIQUE DE LA SIMULATION
+============================================================
+Domaine                    : 80 x 80
+Nombre total de pas        : 1600
+Seed                       : 3
+
+Comptages finaux par etat :
+  HEALTHY        :   5932   ( 97.2 %)
+  PROLIFERATIVE  :     52   (  0.9 %)
+  QUIESCENT      :     66   (  1.1 %)
+  NECROTIC       :     54   (  0.9 %)
+  TOTAL          :   6104
+
+Population maximale        : 6104
+Premiere necrose au pas    : 43
+Rayon necrotique final     : 6.09 pixels
+Rayon necrotique maximal   : 6.16 pixels
+
+Nombre de frames d'animation : 62
+Dossier figures             : C:\Users\LEGION 5\Documents\2A MIS\Mesa\figures

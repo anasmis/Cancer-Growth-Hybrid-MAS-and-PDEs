@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Virtual environment
+mesaenv/
+venv/
+.venv/
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.bbl
+*.blg
+*.nav
+*.snm
+*.vrb
+
+# Intermediate / draft PDFs (keep only rapport.pdf as the published build)
+rapport_v*.pdf
+rapport_final.pdf
+rapport_draft*.pdf
+
+# Editor / OS noise
+.vscode/
+.idea/
+.claude/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Archives / local backups
+*.rar
+*.zip
+*.7z
